@@ -1,6 +1,6 @@
 # SKING_DDJ_v131
 
-v131 adds background-invariant torso inference and conservative geometric checks for spurious outer pixels on the torso front/back. The approved body RGB and head calibration are retained. This is a parallel release: v130 remains available.
+v131 adds background-invariant torso inference and conservative geometric checks for spurious outer pixels on the torso front/back. The approved body RGB and head calibration are retained. As of 2026-11-07, v130 is retired and v131 is the only enabled UV model on the production worker.
 
 ## Input and task contract
 
@@ -24,4 +24,4 @@ Head outer threshold: 0.25. Torso normalization and adapter produce the candidat
 
 30 reviewed fixtures reproduce the accepted candidate pixel-for-pixel after independent export. These fixtures informed iteration and are not a fresh blind quality test. Worker tests cover both versions, strict paths, hash/audit failures, RGBA invariants, timeout cleanup and resident/one-shot behavior.
 
-Use `scripts/export_semantic_release.py --help` for the inference-only export arguments. The exporter refuses to overwrite a finalized release. Production startup should keep `DENSE_UV_ALLOWED_MODEL_VERSIONS=SKING_DDJ_v130,SKING_DDJ_v131` until v130 is explicitly retired. Keep existing generation switches and v130 prices/availability unchanged.
+Use `scripts/export_semantic_release.py --help` for the inference-only export arguments. The exporter refuses to overwrite a finalized release. Production uses `DENSE_UV_ALLOWED_MODEL_VERSIONS=SKING_DDJ_v131` and preloads `SKING_DDJ_v131/parser.pt` with `SKING_DDJ_v131/mappings`. The v130 maintenance switch stays enabled, and its assets are retained for historical reproducibility. The real-to-render stage runs one worker instance.
