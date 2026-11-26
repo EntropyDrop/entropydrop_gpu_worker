@@ -9,10 +9,15 @@ import os
 from asset_paths import dense_uv_asset_paths
 from dense_uv_cache import DenseUVRuntimeCache
 from config import settings, load_redis_urls
+from intermediate_cache import (
+    delete_intermediate_cache,
+    read_intermediate_cache,
+)
 from s3_utils import (
     S3ObjectNotFoundError,
     S3OperationAbortedError,
     download_from_s3,
+    get_last_s3_route,
     upload_to_s3,
 )
 from mc_voxel_texture_resolver import resolve_voxel_consistency
@@ -725,6 +730,9 @@ def task_render_to_uv(
 ):
     del content_type
     abort_if = lambda: is_generation_cancelled(log_id)
+    cache_dir = os.getenv("LOCAL_INTERMEDIATE_CACHE_DIR", "").strip() or None
+    cache_ttl = int(os.getenv("LOCAL_INTERMEDIATE_CACHE_TTL_SECONDS", "3600"))
+    t_task_start = time.perf_counter()
     try:
         ensure_generation_active(log_id)
         report_status(
@@ -733,11 +741,27 @@ def task_render_to_uv(
             stage="render_to_uv",
             model_version=model_version,
         )
-        combined_render = download_from_s3(
+        t_dl_start = time.perf_counter()
+        combined_render = read_intermediate_cache(
+            cache_dir,
             source,
             is_public,
-            abort_if=abort_if,
+            ttl_seconds=cache_ttl,
         )
+        if combined_render is not None:
+            source_mode = "local_cache"
+            download_route = "local_cache"
+        else:
+            combined_render = download_from_s3(
+                source,
+                is_public,
+                abort_if=abort_if,
+            )
+            source_mode = "s3"
+            download_route = get_last_s3_route()
+        download_seconds = time.perf_counter() - t_dl_start
+
+        t_infer_start = time.perf_counter()
         skin_png = init_dense_uv_pipeline(
             model_version,
             dense_uv_checkpoint_file,
@@ -745,8 +769,11 @@ def task_render_to_uv(
         ).infer_png(
             combined_render
         )
+        infer_seconds = time.perf_counter() - t_infer_start
+
         ensure_generation_active(log_id)
         final_filename = f"generations/{log_id}.png"
+        t_ul_start = time.perf_counter()
         upload_to_s3(
             skin_png,
             final_filename,
@@ -754,6 +781,10 @@ def task_render_to_uv(
             "image/png",
             abort_if=abort_if,
         )
+        upload_seconds = time.perf_counter() - t_ul_start
+        upload_route = get_last_s3_route()
+        delete_intermediate_cache(cache_dir, source, is_public)
+
         report_status(
             log_id,
             "success",
@@ -763,6 +794,26 @@ def task_render_to_uv(
             model_version=model_version,
         )
         mark_render_to_uv_done(log_id, "success")
+        print(
+            json.dumps(
+                {
+                    "event": "render_to_uv_timing",
+                    "stage": "render_to_uv",
+                    "log_id": log_id,
+                    "model_version": model_version,
+                    "source_mode": source_mode,
+                    "download_route": download_route,
+                    "download_seconds": round(download_seconds, 3),
+                    "infer_seconds": round(infer_seconds, 3),
+                    "upload_route": upload_route,
+                    "upload_seconds": round(upload_seconds, 3),
+                    "total_seconds": round(time.perf_counter() - t_task_start, 3),
+                    "input_size_mb": round(len(combined_render) / (1024 * 1024), 3),
+                    "output_size_mb": round(len(skin_png) / (1024 * 1024), 3),
+                },
+                ensure_ascii=False,
+            )
+        )
     except S3OperationAbortedError as exc:
         print(f"[*] [{log_id}] Dense UV task cancelled: {exc}")
         mark_render_to_uv_done(log_id, "cancelled")

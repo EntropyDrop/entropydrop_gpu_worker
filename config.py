@@ -115,3 +115,30 @@ def load_proxies():
             
     # Default fallback when file is not set or empty (no proxies)
     return []
+
+
+def load_s3_routes():
+    """Return explicit ordered S3 routes from S3_PROXY_URLS, or None when unset.
+
+    Each entry is an http(s) proxy URL string or None for a direct connection.
+    When S3_PROXY_URLS is set, any proxies in proxies.txt not already listed are
+    appended as final fallbacks so tunnel proxies remain available if needed.
+    """
+    raw = os.getenv("S3_PROXY_URLS", "").strip()
+    if not raw:
+        return None
+
+    routes = []
+    for item in raw.split(","):
+        entry = item.strip()
+        if not entry:
+            continue
+        route = None if entry.lower() in {"direct", "none"} else entry
+        if route not in routes:
+            routes.append(route)
+
+    for fallback_proxy in load_proxies():
+        if fallback_proxy not in routes:
+            routes.append(fallback_proxy)
+
+    return routes or [None]

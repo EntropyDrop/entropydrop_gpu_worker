@@ -82,10 +82,14 @@ preflight() {
     "$WORKER_ROOT/dense_uv_resident.py" \
     "$WORKER_ROOT/dense_uv_cache.py" \
     "$WORKER_ROOT/bundled_dense_uv_runtime.py" \
+    "$WORKER_ROOT/intermediate_cache.py" \
+    "$WORKER_ROOT/s3_utils.py" \
     "$WORKER_ROOT/worker_tasks.py" \
     "$WORKER_ROOT/run_worker.py"
   "$REAL_TO_RENDER_PYTHON" -m py_compile \
     "$REAL_TO_RENDER_ROOT/config.py" \
+    "$REAL_TO_RENDER_ROOT/intermediate_cache.py" \
+    "$REAL_TO_RENDER_ROOT/storage.py" \
     "$REAL_TO_RENDER_ROOT/task_group.py" \
     "$REAL_TO_RENDER_ROOT/recovery.py" \
     "$REAL_TO_RENDER_ROOT/tasks.py" \
