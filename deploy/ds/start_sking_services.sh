@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# SKING_DDJ_v131 production: stage-1 HTTP workers and one resident UV worker.
+# SKING_DDJ_v131 production: one task-group stage-1 coordinator worker and one resident UV worker.
 # Network infrastructure is owned by ~/start_sking_network.sh.
 SKING_SERVICE_NAME="sking-v61-render-to-uv"
 DENSE_UV_INSTANCES=1
@@ -70,6 +70,7 @@ preflight() {
   require_file "$WORKER_ROOT/releases/SKING_DDJ_v131/release.json"
   require_dir "$REAL_TO_RENDER_ROOT"
   require_file "$REAL_TO_RENDER_ROOT/run_worker.py"
+  require_file "$REAL_TO_RENDER_ROOT/task_group.py"
   require_file "$REAL_TO_RENDER_PYTHON"
   require_file "$PYTHON"
   require_file "$PM2"
@@ -84,6 +85,10 @@ preflight() {
     "$WORKER_ROOT/worker_tasks.py" \
     "$WORKER_ROOT/run_worker.py"
   "$REAL_TO_RENDER_PYTHON" -m py_compile \
+    "$REAL_TO_RENDER_ROOT/config.py" \
+    "$REAL_TO_RENDER_ROOT/task_group.py" \
+    "$REAL_TO_RENDER_ROOT/recovery.py" \
+    "$REAL_TO_RENDER_ROOT/tasks.py" \
     "$REAL_TO_RENDER_ROOT/run_worker.py"
 
 }
@@ -134,7 +139,7 @@ start_real_to_render() {
       --name "$service_name" \
       --cwd "$REAL_TO_RENDER_ROOT" \
       --interpreter "$REAL_TO_RENDER_PYTHON" \
-      --time --restart-delay 5000 --kill-timeout 380000 \
+      --time --restart-delay 5000 --kill-timeout 660000 \
       -- queue_real_to_render
   )
 }

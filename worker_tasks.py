@@ -62,6 +62,13 @@ GENERATION_CANCELLATION_KEY_PREFIX = os.getenv(
     "GENERATION_CANCELLATION_KEY_PREFIX",
     "generation:cancelled:",
 )
+RENDER_TO_UV_DONE_KEY_PREFIX = os.getenv(
+    "RENDER_TO_UV_DONE_KEY_PREFIX",
+    "generation:render_to_uv:done:",
+)
+RENDER_TO_UV_DONE_TTL_SECONDS = int(
+    os.getenv("RENDER_TO_UV_DONE_TTL_SECONDS", "86400")
+)
 RECOVERABLE_MODEL_VERSIONS = {
     version.strip()
     for version in os.getenv(
@@ -220,6 +227,22 @@ def make_generation_job_id(log_id: str, stage: str) -> str:
 
 def generation_cancellation_key(log_id: str) -> str:
     return f"{GENERATION_CANCELLATION_KEY_PREFIX}{log_id}"
+
+
+def render_to_uv_done_key(log_id: str) -> str:
+    return f"{RENDER_TO_UV_DONE_KEY_PREFIX}{log_id}"
+
+
+def mark_render_to_uv_done(log_id: str, outcome: str) -> None:
+    """Publish terminal stage-2 completion so the task-group runner can advance."""
+    try:
+        redis_conn.set(
+            render_to_uv_done_key(log_id),
+            outcome,
+            ex=RENDER_TO_UV_DONE_TTL_SECONDS,
+        )
+    except Exception as exc:
+        print(f"[!] [{log_id}] Failed to mark render_to_uv done ({outcome}): {exc}")
 
 
 def is_generation_cancelled(log_id: str) -> bool:
@@ -739,8 +762,10 @@ def task_render_to_uv(
             stage="render_to_uv",
             model_version=model_version,
         )
+        mark_render_to_uv_done(log_id, "success")
     except S3OperationAbortedError as exc:
         print(f"[*] [{log_id}] Dense UV task cancelled: {exc}")
+        mark_render_to_uv_done(log_id, "cancelled")
         return
     except S3ObjectNotFoundError as exc:
         print(f"[!] [{log_id}] Dense UV input is missing: {exc}")
@@ -751,6 +776,7 @@ def task_render_to_uv(
             stage="render_to_uv",
             model_version=model_version,
         )
+        mark_render_to_uv_done(log_id, "failed")
         return
     except Exception as exc:
         import traceback
@@ -768,4 +794,6 @@ def task_render_to_uv(
             stage="render_to_uv",
             model_version=model_version,
         )
+        if not will_retry:
+            mark_render_to_uv_done(log_id, "failed")
         raise
